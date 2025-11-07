@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OTR Truck Driver Application</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f2f2f2; padding:20px; }
+    form { background:#fff; padding:20px; max-width:700px; margin:auto; border-radius:8px; box-shadow:0 0 10px rgba(0,0,0,.08); }
+    input, select, textarea, button { width:100%; padding:10px; margin:10px 0 20px 0; border:1px solid #ccc; border-radius:4px; box-sizing:border-box; }
+    button { width:auto; background:#007bff; color:#fff; border:none; cursor:pointer; padding:10px 18px; border-radius:4px; }
+    button[disabled] { background:#999; cursor:not-allowed; }
+    .row { display:flex; gap:14px; }
+    .row > * { flex:1; }
+    label { font-weight:600; display:block; margin-bottom:6px; }
+    .hint { font-size:0.9rem; color:#555; margin-top:-12px; margin-bottom:12px; }
+    .error { color:#b00020; font-size:0.9rem; }
+    .file-preview img { max-width:120px; max-height:120px; object-fit:cover; margin-right:8px; border-radius:4px; }
+  </style>
+</head>
+<body>
+  <h2 style="text-align:center">OTR Truck Driver Application</h2>
+
+  <form id="applicationForm" action="/submit_application" method="post" enctype="multipart/form-data" novalidate>
+    <!-- Placeholder for server-provided CSRF token (if used) -->
+    <input type="hidden" name="_csrf" id="_csrf" value="">
+
+    <label for="fullname">Full Name *</label>
+    <input id="fullname" name="fullname" type="text" autocomplete="name" required aria-required="true" />
+
+    <label for="phone">Phone Number *</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" pattern="^\+?[0-9\-\s()]{7,20}$" placeholder="+1 555 555 5555" required aria-required="true" />
+    <div class="hint">Include country code if outside the US. Numbers, spaces, +, -, and parentheses allowed.</div>
+
+    <label for="email">Email *</label>
+    <input id="email" name="email" type="email" autocomplete="email" required aria-required="true" />
+
+    <div class="row" style="align-items:flex-end">
+      <div>
+        <label for="experience">Years OTR Experience *</label>
+        <input id="experience" name="experience" type="number" min="0" max="80" step="1" required aria-required="true" />
+      </div>
+      <div>
+        <label for="weekly_miles">Weekly Miles *</label>
+        <input id="weekly_miles" name="weekly_miles" type="number" min="4000" step="100" required aria-required="true" />
+        <div class="hint">Minimum 4000 miles per week</div>
+      </div>
+    </div>
+
+    <label for="schedule">Preferred Schedule *</label>
+    <select id="schedule" name="schedule" required aria-required="true">
+      <option value="">--Select--</option>
+      <option value="3weeks_3days">3 weeks on / 3 days off</option>
+      <option value="4weeks_4days">4 weeks on / 4 days off</option>
+    </select>
+
+    <label for="last_company">Last Company Worked</label>
+    <input id="last_company" name="last_company" type="text" autocomplete="organization" />
+
+    <label for="zip">Zip Code *</label>
+    <input id="zip" name="zip" type="text" inputmode="numeric" pattern="^[0-9A-Za-z\- ]{3,12}$" required aria-required="true" />
+
+    <label for="trailer">Trailer Experience</label>
+    <input id="trailer" name="trailer" type="text" placeholder="Dry Van / Reefer / Flatbed" />
+
+    <label for="amazon">Amazon Experience</label>
+    <select id="amazon" name="amazon">
+      <option value="">--Select--</option>
+      <option value="yes">Yes</option>
+      <option value="no">No</option>
+    </select>
+
+    <label for="cdl">Upload CDL & Medical Card *</label>
+    <input id="cdl" name="cdl" type="file" accept=".pdf,image/jpeg,image/png" required aria-required="true" />
+    <div class="hint">Accepts PDF, JPG, PNG. Max file size 5 MB.</div>
+    <div id="fileError" class="error" role="alert" aria-live="polite"></div>
+    <div class="file-preview" id="filePreview" aria-hidden="true" style="display:flex; margin-top:-8px"></div>
+
+    <label for="escrow">Escrow Confirmation *</label>
+    <select id="escrow" name="escrow" required aria-required="true">
+      <option value="">--Select--</option>
+      <option value="yes">Yes, $250/week</option>
+      <option value="no">No</option>
+    </select>
+
+    <div id="formError" class="error" role="alert" aria-live="polite"></div>
+
+    <button id="submitBtn" type="submit">Submit Application</button>
+  </form>
+
+  <script>
+    (function () {
+      const form = document.getElementById('applicationForm');
+      const fileInput = document.getElementById('cdl');
+      const fileError = document.getElementById('fileError');
+      const filePreview = document.getElementById('filePreview');
+      const submitBtn = document.getElementById('submitBtn');
+      const weeklyMiles = document.getElementById('weekly_miles');
+      const MIN_MILES = 4000;
+      const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
+
+      function resetFileUI() {
+        fileError.textContent = '';
+        filePreview.innerHTML = '';
+        filePreview.style.display = 'none';
+      }
+
+      fileInput.addEventListener('change', () => {
+        resetFileUI();
+        const file = fileInput.files[0];
+        if (!file) return;
+        if (file.size > MAX_FILE_BYTES) {
+          fileError.textContent = 'File too large — maximum allowed size is 5 MB.';
+          fileInput.value = '';
+          return;
+        }
+        const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+        if (!allowed.includes(file.type)) {
+          fileError.textContent = 'Unsupported file type. Please upload PDF, JPEG or PNG.';
+          fileInput.value = '';
+          return;
+        }
+        // Show image preview for images
+        if (file.type.startsWith('image/')) {
+          const img = document.createElement('img');
+          img.alt = 'Uploaded file preview';
+          img.src = URL.createObjectURL(file);
+          img.onload = () => URL.revokeObjectURL(img.src);
+          filePreview.style.display = 'flex';
+          filePreview.appendChild(img);
+        } else {
+          // Show simple icon for PDFs
+          const span = document.createElement('div');
+          span.textContent = 'PDF selected';
+          span.style.fontWeight = '600';
+          span.style.color = '#333';
+          filePreview.style.display = 'flex';
+          filePreview.appendChild(span);
+        }
+      });
+
+      form.addEventListener('submit', (e) => {
+        fileError.textContent = '';
+        document.getElementById('formError').textContent = '';
+
+        // Built-in validity checks
+        if (!form.checkValidity()) {
+          e.preventDefault();
+          form.reportValidity();
+          return;
+        }
+
+        // Additional logic
+        if (Number(weeklyMiles.value) < MIN_MILES) {
+          e.preventDefault();
+          document.getElementById('formError').textContent = `Weekly miles must be at least ${MIN_MILES}.`;
+          weeklyMiles.focus();
+          return;
+        }
+
+        // Disable button to prevent double submits
+        submitBtn.disabled = true;
+      });
+
+      // Optional: live validation for weekly miles
+      weeklyMiles.addEventListener('input', () => {
+        if (weeklyMiles.value && Number(weeklyMiles.value) < MIN_MILES) {
+          weeklyMiles.setCustomValidity('Too few weekly miles');
+        } else {
+          weeklyMiles.setCustomValidity('');
+        }
+      });
+
+      // Accessibility: focus first invalid on custom errors
+      form.addEventListener('invalid', (event) => {
+        event.preventDefault();
+        const el = event.target;
+        el.focus();
+      }, true);
+    })();
+  </script>
+</body>
+</html>
